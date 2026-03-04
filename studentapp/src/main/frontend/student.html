@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Student Profile</title>
+    <meta charset="UTF-8" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="container mt-4">
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3>Student Profile</h3>
+    <a class="btn btn-secondary btn-sm" href="index.html">Back</a>
+</div>
+
+<div class="card p-3">
+    <h5 id="title">Loading...</h5>
+    <hr>
+
+    <p><b>ID:</b> <span id="sid"></span></p>
+    <p><b>Name:</b> <span id="name"></span></p>
+    <p><b>Department:</b> <span id="dept"></span></p>
+    <p><b>Marks:</b> <span id="marks"></span></p>
+    <p><b>Attendance:</b> <span id="attendance"></span></p>
+    <p><b>Eligibility:</b> <span id="eligible"></span></p>
+
+    <div class="mt-2">
+        <div class="progress">
+            <div id="attBar" class="progress-bar" role="progressbar" style="width:0%">0%</div>
+        </div>
+        <small class="text-muted">Attendance Progress</small>
+    </div>
+</div>
+
+<script>
+    const API = "http://localhost:8080/students";
+
+    // login check
+    const role = localStorage.getItem("role");
+    const username = localStorage.getItem("username");
+    if (!role || !username) window.location.href = "login.html";
+
+    // get id from URL: student.html?id=1
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("id");
+
+    if (!id) {
+      document.getElementById("title").innerText = "Student ID not found in URL!";
+    } else {
+      fetch(`${API}/${id}`)
+        .then(res => {
+          if (!res.ok) throw new Error("Student not found");
+          return res.json();
+        })
+        .then(s => {
+          document.getElementById("title").innerText = `Profile: ${s.name}`;
+          document.getElementById("sid").innerText = s.id;
+          document.getElementById("name").innerText = s.name;
+          document.getElementById("dept").innerText = s.department;
+          document.getElementById("marks").innerText = s.marks;
+          document.getElementById("attendance").innerText = s.attendance + "%";
+
+          const eligible = s.attendance >= 75 ? "Eligible" : "Not Eligible";
+          document.getElementById("eligible").innerText = eligible;
+
+          // progress bar
+          const bar = document.getElementById("attBar");
+          bar.style.width = s.attendance + "%";
+          bar.innerText = s.attendance + "%";
+        })
+        .catch(err => {
+          document.getElementById("title").innerText = err.message;
+        });
+    }
+</script>
+
+</body>
+</html>

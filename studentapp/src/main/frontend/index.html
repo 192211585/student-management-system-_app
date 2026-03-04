@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Student Management System</title>
+    <meta charset="UTF-8" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body.dark {
+          background-color: #121212;
+          color: #ffffff;
+        }
+        body.dark .card {
+          background-color: #1e1e1e;
+          color: #ffffff;
+        }
+        body.dark .table {
+          color: #ffffff;
+        }
+        body.dark .table-bordered > :not(caption) > * {
+          border-color: #444;
+        }
+        body.dark input {
+          background-color: #2a2a2a;
+          color: #ffffff;
+          border-color: #555;
+        }
+        body.dark a {
+          color: #9ad1ff;
+        }
+    </style>
+</head>
+
+<body class="container mt-4">
+
+<h2 class="mb-2">Student Management System</h2>
+
+<!-- TOP BAR -->
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <span id="welcome" class="fw-bold"></span>
+    <div>
+        <button class="btn btn-outline-primary btn-sm me-2" onclick="toggleTheme()" id="themeBtn">🌙 Dark</button>
+        <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
+    </div>
+</div>
+
+<!-- DASHBOARD -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>Total Students</h6>
+            <h3 id="totalStudents">0</h3>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>Average Marks</h6>
+            <h3 id="avgMarks">0</h3>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>Eligible (Attendance ≥ 75)</h6>
+            <h3 id="eligibleCount">0</h3>
+        </div>
+    </div>
+</div>
+<!-- TOP 3 TOPPERS -->
+<div class="card p-3 mb-4">
+    <h5>🏆 Top 3 Toppers</h5>
+    <ol id="top3List" class="mb-0"></ol>
+</div>
+
+<!-- FORM -->
+<div class="card p-3 mb-4">
+    <h5>Add / Update Student</h5>
+
+    <input id="sid" type="number" class="form-control mt-2" placeholder="Student ID (for update)" readonly>
+    <input id="name" class="form-control mt-2" placeholder="Name">
+    <input id="dept" class="form-control mt-2" placeholder="Department">
+    <input id="marks" type="number" class="form-control mt-2" placeholder="Marks">
+    <input id="attendance" type="number" class="form-control mt-2" placeholder="Attendance">
+
+    <div class="mt-3">
+        <button id="addBtn" class="btn btn-success" onclick="addStudent()">Add</button>
+        <button id="updateBtn" class="btn btn-warning ms-2" onclick="updateStudent()">Update</button>
+        <button class="btn btn-secondary ms-2" onclick="clearForm()">Clear</button>
+    </div>
+
+    <small id="roleHint" class="text-muted d-block mt-2"></small>
+</div>
+
+<!-- LIST -->
+<div class="card p-3">
+    <h5>Students List</h5>
+
+    <!-- SEARCH -->
+    <input id="search" class="form-control mt-2" placeholder="Search by Name..." onkeyup="searchStudents()">
+
+    <!-- SORT + EXPORT -->
+    <div class="mt-2">
+        <button class="btn btn-primary btn-sm" onclick="sortMarksDesc()">Sort Marks: High → Low</button>
+        <button class="btn btn-primary btn-sm ms-2" onclick="sortMarksAsc()">Sort Marks: Low → High</button>
+        <button class="btn btn-success btn-sm ms-2" onclick="exportCSV()">Export CSV</button>
+        <button class="btn btn-outline-secondary btn-sm ms-2" onclick="loadStudents()">Reset</button>
+    </div>
+
+    <table class="table table-bordered mt-3">
+        <thead>
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Department</th>
+            <th>Marks</th>
+            <th>Attendance</th>
+            <th>Action</th>
+        </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+    </table>
+</div>
+
+<script>
+    const API = "http://localhost:8080/students";
+
+    // ✅ Login check
+    const role = localStorage.getItem("role");
+    const username = localStorage.getItem("username");
+
+    if (!role || !username) {
+      window.location.href = "login.html";
+    }
+
+    document.getElementById("welcome").innerText = `Welcome ${username} (${role})`;
+
+    // ✅ Role-based UI
+    if (role === "USER") {
+      document.getElementById("addBtn").disabled = true;
+      document.getElementById("updateBtn").disabled = true;
+      document.getElementById("roleHint").innerText =
+        "USER role: View/Search/Sort/Export only (No Add/Update/Delete).";
+    } else {
+      document.getElementById("roleHint").innerText =
+        "ADMIN role: Full access (Add/Update/Delete).";
+    }
+
+    // Start
+    loadStudents();
+    loadDashboard();
+    loadTop3();
+    applyTheme();
+
+    function logout() {
+      localStorage.removeItem("username");
+      localStorage.removeItem("role");
+      window.location.href = "login.html";
+    }
+
+    function loadDashboard() {
+      fetch(`${API}/stats/total`)
+        .then(res => res.json())
+        .then(val => document.getElementById("totalStudents").innerText = val);
+
+      fetch(`${API}/stats/avgMarks`)
+        .then(res => res.json())
+        .then(val => document.getElementById("avgMarks").innerText = Number(val).toFixed(2));
+
+      fetch(`${API}/stats/eligible`)
+        .then(res => res.json())
+        .then(val => document.getElementById("eligibleCount").innerText = val);
+    }
+
+    function loadStudents() {
+      fetch(API)
+        .then(res => res.json())
+        .then(data => {
+          renderTable(data);
+          document.getElementById("search").value = "";
+          loadDashboard();
+        });
+    }
+
+    function renderTable(data) {
+      let rows = "";
+      data.forEach(s => {
+        rows += `
+          <tr>
+            <td>${s.id}</td>
+            <td>
+            <a href="student.html?id=${s.id}">${escapeHtml(s.name)}</a>
+            </td>
+            <td>${escapeHtml(s.department)}</td>
+            <td>${s.marks}</td>
+           <td>
+  <div class="d-flex align-items-center gap-2">
+    <div class="progress" style="width:120px; height:18px;">
+      <div class="progress-bar" style="width:${s.attendance}%;">
+        ${s.attendance}%
+      </div>
+    </div>
+
+    ${s.attendance >= 75
+      ? `<span class="badge bg-success">Eligible</span>`
+      : `<span class="badge bg-danger">Not Eligible</span>`}
+            </div>
+            </td>
+            <td>
+              <button class="btn btn-sm btn-info"
+                onclick="editStudent(${s.id}, '${escapeQuotes(s.name)}', '${escapeQuotes(s.department)}', ${s.marks}, ${s.attendance})">
+                Edit
+              </button>
+              ${role === "ADMIN"
+                ? `<button class="btn btn-sm btn-danger ms-2" onclick="deleteStudent(${s.id})">Delete</button>`
+                : ""}
+            </td>
+          </tr>
+        `;
+      });
+      document.getElementById("tbody").innerHTML = rows;
+    }
+
+    function escapeQuotes(text) {
+      return String(text).replace(/'/g, "\\'").replace(/"/g, '\\"');
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    function addStudent() {
+      if (role !== "ADMIN") {
+        alert("Access denied! Only Admin can add students.");
+        return;
+      }
+
+      const student = {
+        name: document.getElementById("name").value.trim(),
+        department: document.getElementById("dept").value.trim(),
+        marks: parseInt(document.getElementById("marks").value),
+        attendance: parseInt(document.getElementById("attendance").value)
+      };
+
+      if (!student.name || !student.department || isNaN(student.marks) || isNaN(student.attendance)) {
+        alert("Please fill all fields correctly.");
+        return;
+      }
+
+      fetch(API, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(student)
+      }).then(() => {
+        loadStudents();
+        clearForm();
+      });
+    }
+
+    function editStudent(id, name, dept, marks, attendance) {
+      document.getElementById("sid").value = id;
+      document.getElementById("name").value = name;
+      document.getElementById("dept").value = dept;
+      document.getElementById("marks").value = marks;
+      document.getElementById("attendance").value = attendance;
+    }
+
+    function updateStudent() {
+      if (role !== "ADMIN") {
+        alert("Access denied! Only Admin can update students.");
+        return;
+      }
+
+      const id = document.getElementById("sid").value;
+      if (!id) {
+        alert("Click Edit first!");
+        return;
+      }
+
+      const student = {
+        name: document.getElementById("name").value.trim(),
+        department: document.getElementById("dept").value.trim(),
+        marks: parseInt(document.getElementById("marks").value),
+        attendance: parseInt(document.getElementById("attendance").value)
+      };
+
+      if (!student.name || !student.department || isNaN(student.marks) || isNaN(student.attendance)) {
+        alert("Please fill all fields correctly.");
+        return;
+      }
+
+      fetch(`${API}/${id}`, {
+        method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(student)
+      }).then(() => {
+        loadStudents();
+        clearForm();
+      });
+    }
+
+    function deleteStudent(id) {
+      if (role !== "ADMIN") {
+        alert("Access denied! Only Admin can delete students.");
+        return;
+      }
+
+      fetch(`${API}/${id}`, { method: "DELETE" })
+        .then(() => loadStudents());
+    }
+
+    function clearForm() {
+      document.getElementById("sid").value = "";
+      document.getElementById("name").value = "";
+      document.getElementById("dept").value = "";
+      document.getElementById("marks").value = "";
+      document.getElementById("attendance").value = "";
+    }
+
+    function searchStudents() {
+      const keyword = document.getElementById("search").value.toLowerCase();
+      const rows = document.querySelectorAll("#tbody tr");
+
+      rows.forEach(row => {
+        const name = row.children[1].innerText.toLowerCase();
+        row.style.display = name.includes(keyword) ? "" : "none";
+      });
+    }
+
+    function sortMarksDesc() {
+      fetch(API)
+        .then(res => res.json())
+        .then(data => {
+          data.sort((a, b) => b.marks - a.marks);
+          renderTable(data);
+        });
+    }
+
+    function sortMarksAsc() {
+      fetch(API)
+        .then(res => res.json())
+        .then(data => {
+          data.sort((a, b) => a.marks - b.marks);
+          renderTable(data);
+        });
+    }
+
+    function exportCSV() {
+      fetch(API)
+        .then(res => res.json())
+        .then(data => {
+          let csv = "ID,Name,Department,Marks,Attendance\n";
+          data.forEach(s => {
+            csv += `${s.id},${s.name},${s.department},${s.marks},${s.attendance}\n`;
+          });
+
+          const blob = new Blob([csv], { type: "text/csv" });
+          const url = window.URL.createObjectURL(blob);
+
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "students.csv";
+          a.click();
+
+          window.URL.revokeObjectURL(url);
+        });
+    }
+    function loadTop3() {
+  fetch(`${API}/top3`)
+    .then(res => res.json())
+    .then(data => {
+      let list = "";
+      data.forEach(s => {
+        list += `<li>${escapeHtml(s.name)} - <b>${s.marks}</b></li>`;
+      });
+      document.getElementById("top3List").innerHTML = list;
+    });
+}
+    function applyTheme() {
+  const theme = localStorage.getItem("theme") || "light";
+  if (theme === "dark") {
+    document.body.classList.add("dark");
+    document.getElementById("themeBtn").innerText = "☀ Light";
+  } else {
+    document.body.classList.remove("dark");
+    document.getElementById("themeBtn").innerText = "🌙 Dark";
+  }
+}
+
+function toggleTheme() {
+  const theme = localStorage.getItem("theme") || "light";
+  localStorage.setItem("theme", theme === "dark" ? "light" : "dark");
+  applyTheme();
+}
+</script>
+
+</body>
+</html>
